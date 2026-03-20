@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🏠 Dự Đoán Giá BĐS Việt Nam</title>
+    <meta name="description" content="Ứng dụng dự đoán giá bất động sản Việt Nam sử dụng Machine Learning">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="header">
+    <h1>🏠 Dự Đoán Giá Bất Động Sản Việt Nam</h1>
+    <p>Sử dụng Machine Learning — LightGBM, XGBoost, Random Forest</p>
+    {% if models_loaded %}
+    <span class="badge badge--ok">✅ Models Loaded</span>
+    {% else %}
+    <span class="badge badge--demo">⚠️ Demo Mode — Chưa có model</span>
+    {% endif %}
+</header>
+
+<!-- MAIN -->
+<div class="container">
+
+    <!-- LEFT: Form -->
+    <div class="card">
+        <div class="card__title"><span class="icon">📝</span> Thông tin bất động sản</div>
+        <form id="predictForm" class="form-grid">
+
+            <!-- Vị trí -->
+            <div class="section-label">📍 Vị trí</div>
+
+            <div class="form-group">
+                <label>Tỉnh / Thành phố</label>
+                <select id="province">
+                    {% for slug, name in provinces %}
+                    <option value="{{ slug }}" {{ 'selected' if slug == 'ha-noi' }}>{{ name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Quận / Huyện</label>
+                <select id="district">
+                    <option value="">-- Chọn quận/huyện --</option>
+                </select>
+            </div>
+            <div class="form-group form-group--full">
+                <label>Phường / Xã / Đường</label>
+                <input type="text" id="ward" placeholder="VD: Phường Trung Hòa, đường Trần Duy Hưng">
+            </div>
+
+            <!-- Thông tin cơ bản -->
+            <div class="section-label">📐 Thông tin cơ bản</div>
+
+            <div class="form-group">
+                <label>Diện tích (m²)</label>
+                <input type="number" id="area" value="80" min="5" max="50000" step="0.1" required>
+            </div>
+            <div class="form-group">
+                <label>Loại BĐS</label>
+                <select id="property_type">
+                    {% for pt in property_types %}
+                    <option value="{{ pt }}" {{ 'selected' if pt == 'Nhà riêng' }}>{{ pt }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>Ngang (m)</label>
+                <input type="number" id="width" value="4" min="0" max="100" step="0.1">
+            </div>
+            <div class="form-group">
+                <label>Dài (m)</label>
+                <input type="number" id="length" value="20" min="0" max="500" step="0.1">
+            </div>
+
+            <!-- Phòng / Tầng -->
+            <div class="section-label">🏢 Phòng & Tầng</div>
+
+            <div class="form-group">
+                <label>Phòng ngủ</label>
+                <input type="number" id="bedrooms" value="3" min="0" max="50">
+            </div>
+            <div class="form-group">
+                <label>Phòng tắm</label>
+                <input type="number" id="bathrooms" value="2" min="0" max="50">
+            </div>
+            <div class="form-group">
+                <label>Số tầng</label>
+                <input type="number" id="floors" value="4" min="0" max="50">
+            </div>
+            <div class="form-group">
+                <label>Vị trí nhà</label>
+                <select id="position">
+                    {% for p in positions %}
+                    <option value="{{ p }}" {{ 'selected' if p == 'Đường chính' }}>{{ p if p != 'NA' else 'Không rõ' }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Đặc điểm -->
+            <div class="section-label">🧭 Đặc điểm</div>
+
+            <div class="form-group">
+                <label>Hướng nhà</label>
+                <select id="direction">
+                    {% for d in directions %}
+                    <option value="{{ d }}" {{ 'selected' if d == 'Nam' }}>{{ d if d != 'NA' else 'Không rõ' }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Loại đường</label>
+                <select id="road_type">
+                    {% for rt in road_types %}
+                    <option value="{{ rt }}" {{ 'selected' if rt == 'Đường nhựa' }}>{{ rt if rt != 'NA' else 'Không rõ' }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Submit -->
+            <button type="submit" class="btn-predict" id="btnPredict">
+                🔮 Dự Đoán Giá
+            </button>
+        </form>
+    </div>
+
+    <!-- RIGHT: Results -->
+    <div class="result-panel">
+        <div class="card">
+            <div class="card__title"><span class="icon">📊</span> Kết quả dự đoán</div>
+
+            <!-- Placeholder -->
+            <div id="resultPlaceholder" class="result-placeholder">
+                <div class="icon">🏠</div>
+                <p>Nhập thông tin bất động sản và nhấn <strong>"Dự Đoán Giá"</strong></p>
+            </div>
+
+            <!-- Result -->
+            <div id="resultContent" style="display: none;">
+                <div class="result-main fade-in">
+                    <div class="label">💰 Giá dự đoán</div>
+                    <div class="price" id="mainPrice">—</div>
+                    <div class="price-ty" id="mainPriceTy">—</div>
+                </div>
+
+                <!-- Address summary -->
+                <div class="address-summary fade-in" id="addressSummary"></div>
+
+                <div class="distance-info fade-in" id="distanceInfo">
+                    <div class="dist-chip">
+                        <div class="city">Hà Nội</div>
+                        <div class="km" id="distHN">—</div>
+                    </div>
+                    <div class="dist-chip">
+                        <div class="city">TP.HCM</div>
+                        <div class="km" id="distHCM">—</div>
+                    </div>
+                    <div class="dist-chip">
+                        <div class="city">Đà Nẵng</div>
+                        <div class="km" id="distDN">—</div>
+                    </div>
+                </div>
+
+                <div style="margin-top: 20px;">
+                    <div class="card__title" style="font-size: 0.9rem;"><span class="icon">🤖</span> Chi tiết từng mô hình</div>
+                    <ul class="model-list" id="modelList"></ul>
+                </div>
+            </div>
+
+            <!-- Error -->
+            <div id="resultError" style="display: none; padding: 20px; text-align: center; color: var(--danger);">
+                <p id="errorMsg"></p>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<footer class="footer">
+    Dự Đoán Giá BĐS Việt Nam — Powered by Machine Learning<br>
+    Dataset: VN Real Estate Apr-Sept 2025
+</footer>
+
+<script>
+// ====== Districts data ======
+const DISTRICTS = {
+    'ha-noi': ['Ba Đình','Hoàn Kiếm','Hai Bà Trưng','Đống Đa','Tây Hồ','Cầu Giấy','Thanh Xuân','Hoàng Mai','Long Biên','Bắc Từ Liêm','Nam Từ Liêm','Hà Đông','Thanh Trì','Gia Lâm','Đông Anh','Sóc Sơn','Hoài Đức','Đan Phượng','Thạch Thất','Quốc Oai','Chương Mỹ','Thanh Oai','Mỹ Đức','Ba Vì','Phúc Thọ','Mê Linh','Sơn Tây'],
+    'tp-ho-chi-minh': ['Quận 1','Quận 3','Quận 4','Quận 5','Quận 6','Quận 7','Quận 8','Quận 10','Quận 11','Quận 12','Bình Thạnh','Gò Vấp','Phú Nhuận','Tân Bình','Tân Phú','Bình Tân','Thủ Đức','Nhà Bè','Hóc Môn','Củ Chi','Bình Chánh','Cần Giờ'],
+    'da-nang': ['Hải Châu','Thanh Khê','Sơn Trà','Ngũ Hành Sơn','Liên Chiểu','Cẩm Lệ','Hòa Vang'],
+    'binh-duong': ['Thủ Dầu Một','Dĩ An','Thuận An','Tân Uyên','Bến Cát','Bàu Bàng','Phú Giáo','Dầu Tiếng','Bắc Tân Uyên'],
+    'dong-nai': ['Biên Hòa','Long Khánh','Nhơn Trạch','Long Thành','Trảng Bom','Vĩnh Cửu','Xuân Lộc','Định Quán','Tân Phú','Thống Nhất','Cẩm Mỹ'],
+    'khanh-hoa': ['Nha Trang','Cam Ranh','Ninh Hòa','Diên Khánh','Cam Lâm','Vạn Ninh','Khánh Vĩnh','Khánh Sơn'],
+    'long-an': ['Tân An','Bến Lức','Cần Giuộc','Đức Hòa','Cần Đước','Thủ Thừa','Châu Thành','Tân Trụ'],
+    'dak-lak': ['Buôn Ma Thuột','Buôn Hồ','Ea H\'Leo','Krông Năng','Krông Pắk','Cư M\'gar','Ea Kar'],
+    'lam-dong': ['Đà Lạt','Bảo Lộc','Đức Trọng','Di Linh','Lâm Hà','Đơn Dương','Bảo Lâm'],
+    'ba-ria-vung-tau': ['Vũng Tàu','Bà Rịa','Phú Mỹ','Xuyên Mộc','Long Điền','Đất Đỏ','Châu Đức','Côn Đảo'],
+    'hai-phong': ['Hồng Bàng','Ngô Quyền','Lê Chân','Kiến An','Hải An','Đồ Sơn','Dương Kinh','An Dương','Thủy Nguyên','Vĩnh Bảo'],
+    'can-tho': ['Ninh Kiều','Bình Thủy','Cái Răng','Ô Môn','Thốt Nốt','Phong Điền','Cờ Đỏ','Vĩnh Thạnh'],
+    'thanh-hoa': ['TP Thanh Hóa','Sầm Sơn','Bỉm Sơn','Nghi Sơn','Hoằng Hóa','Đông Sơn','Quảng Xương'],
+    'quang-ninh': ['Hạ Long','Cẩm Phả','Uông Bí','Móng Cái','Quảng Yên','Đông Triều','Vân Đồn'],
+    'nghe-an': ['TP Vinh','Cửa Lò','Hoàng Mai','Diễn Châu','Quỳnh Lưu','Yên Thành','Nghi Lộc'],
+    'binh-dinh': ['Quy Nhơn','An Nhơn','Tuy Phước','Phù Mỹ','Phù Cát','Hoài Nhơn'],
+    'gia-lai': ['Pleiku','An Khê','Ayun Pa','Đak Đoa','Chư Sê','Chư Prông'],
+    'binh-thuan': ['Phan Thiết','La Gi','Hàm Thuận Bắc','Hàm Thuận Nam','Bắc Bình','Tuy Phong'],
+    'tay-ninh': ['TP Tây Ninh','Trảng Bàng','Gò Dầu','Hòa Thành','Dương Minh Châu','Châu Thành','Bến Cầu','Tân Biên','Tân Châu'],
+    'quang-nam': ['Tam Kỳ','Hội An','Điện Bàn','Đại Lộc','Duy Xuyên','Núi Thành','Thăng Bình'],
+};
+
+// Populate districts based on province
+const provinceSelect = document.getElementById('province');
+const districtSelect = document.getElementById('district');
+
+function updateDistricts() {
+    const prov = provinceSelect.value;
+    const dists = DISTRICTS[prov] || [];
+    districtSelect.innerHTML = '';
+    if (dists.length > 0) {
+        dists.forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d;
+            opt.textContent = d;
+            districtSelect.appendChild(opt);
+        });
+    } else {
+        const opt = document.createElement('option');
+        opt.value = 'other';
+        opt.textContent = 'Nhập tên quận/huyện';
+        districtSelect.appendChild(opt);
+    }
+}
+provinceSelect.addEventListener('change', updateDistricts);
+updateDistricts(); // init
+
+// ====== Prediction ======
+const form = document.getElementById('predictForm');
+const btn = document.getElementById('btnPredict');
+const placeholder = document.getElementById('resultPlaceholder');
+const content = document.getElementById('resultContent');
+const errDiv = document.getElementById('resultError');
+
+form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Đang dự đoán...';
+    placeholder.style.display = 'none';
+    content.style.display = 'none';
+    errDiv.style.display = 'none';
+
+    const data = {
+        area: parseFloat(document.getElementById('area').value),
+        bedrooms: parseFloat(document.getElementById('bedrooms').value),
+        bathrooms: parseFloat(document.getElementById('bathrooms').value),
+        floors: parseFloat(document.getElementById('floors').value),
+        width: parseFloat(document.getElementById('width').value),
+        length: parseFloat(document.getElementById('length').value),
+        province: document.getElementById('province').value,
+        district: document.getElementById('district').value,
+        ward: document.getElementById('ward').value,
+        property_type: document.getElementById('property_type').value,
+        direction: document.getElementById('direction').value,
+        position: document.getElementById('position').value,
+        road_type: document.getElementById('road_type').value,
+    };
+
+    try {
+        const res = await fetch('/predict', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(data),
+        });
+        const result = await res.json();
+
+        if (result.success) {
+            document.getElementById('mainPrice').textContent =
+                result.best_price.toLocaleString('vi-VN') + ' triệu';
+            document.getElementById('mainPriceTy').textContent =
+                '≈ ' + result.best_price_ty + ' tỷ VNĐ';
+
+            // Address
+            if (result.address) {
+                document.getElementById('addressSummary').innerHTML =
+                    '<div class="addr-text">📍 ' + result.address + '</div>';
+            }
+
+            // Distances
+            if (result.distances) {
+                document.getElementById('distHN').textContent = result.distances.hanoi + ' km';
+                document.getElementById('distHCM').textContent = result.distances.hcm + ' km';
+                document.getElementById('distDN').textContent = result.distances.danang + ' km';
+                document.getElementById('distanceInfo').style.display = 'grid';
+            }
+
+            // Model list
+            const list = document.getElementById('modelList');
+            list.innerHTML = '';
+            result.predictions.forEach(p => {
+                const li = document.createElement('li');
+                li.className = 'model-item fade-in';
+                li.innerHTML = `
+                    <span class="name">${p.name}</span>
+                    <span class="price">${p.price.toLocaleString('vi-VN')} tr</span>
+                `;
+                list.appendChild(li);
+            });
+
+            content.style.display = 'block';
+
+            if (result.demo_mode) {
+                document.getElementById('mainPriceTy').textContent += ' (Demo)';
+            }
+        } else {
+            document.getElementById('errorMsg').textContent = '❌ ' + (result.error || 'Lỗi');
+            errDiv.style.display = 'block';
+        }
+    } catch (err) {
+        document.getElementById('errorMsg').textContent = '❌ Không kết nối server: ' + err.message;
+        errDiv.style.display = 'block';
+    }
+
+    btn.disabled = false;
+    btn.innerHTML = '🔮 Dự Đoán Giá';
+});
+</script>
+
+</body>
+</html>
